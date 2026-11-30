@@ -10,12 +10,17 @@ import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol
 import {IPositionManager} from "@uniswap/v4-periphery/src/interfaces/IPositionManager.sol";
 import {Actions} from "@uniswap/v4-periphery/src/libraries/Actions.sol";
 import {Constants} from "@uniswap/v4-core/test/utils/Constants.sol";
+import {MockERC20} from "solmate/src/test/utils/mocks/MockERC20.sol";
 
 import {EasyPosm} from "./utils/libraries/EasyPosm.sol";
 import {BaseTest} from "./utils/BaseTest.sol";
 
 import {MandateManager} from "../src/MandateManager.sol";
-import {MandateHook} from "../src/MandateHook.sol";
+import "../src/MandateHook.sol";
+
+interface IERC721Owner {
+    function ownerOf(uint256 tokenId) external view returns (address);
+}
 
 contract MandateHookTest is BaseTest {
     using EasyPosm for IPositionManager;
@@ -24,6 +29,7 @@ contract MandateHookTest is BaseTest {
     Currency currency0;
     Currency currency1;
     PoolKey poolKey;
+    address curator;
 
     MandateManager manager;
     MandateHook hook;
@@ -38,7 +44,9 @@ contract MandateHookTest is BaseTest {
 
         (currency0, currency1) = deployCurrencyPair();
 
-        manager = new MandateManager(makeAddr("curator"), MIN_TICK, MAX_TICK);
+        curator = makeAddr("curator");
+        manager = new MandateManager(curator, MIN_TICK, MAX_TICK);
+        manager.configurePositionInfrastructure(permit2, positionManager);
 
         address flags =
             address(uint160(Hooks.BEFORE_ADD_LIQUIDITY_FLAG | Hooks.BEFORE_REMOVE_LIQUIDITY_FLAG) ^ (0x4444 << 144));
@@ -81,6 +89,134 @@ contract MandateHookTest is BaseTest {
         );
 
         assertEq(positionManager.getPositionLiquidity(initialTokenId), uint128(99e18));
+    }
+
+    function testCuratorCanCreateMandatePosition() public {
+        _prepareManagerTokens();
+
+        vm.prank(curator);
+        uint256 tokenId = _createManagerPosition(MIN_TICK, MAX_TICK);
+
+        assertGt(tokenId, 0);
+        assertEq(IERC721Owner(address(positionManager)).ownerOf(tokenId), address(manager));
+        assertTrue(manager.isMandatePosition(tokenId));
+        assertEq(manager.positionTokenIds(0), tokenId);
+    }
+
+    function testUnauthorizedUserCannotCreatePosition() public {
+        _prepareManagerTokens();
+
+        vm.expectRevert(MandateManager.NotCurator.selector);
+        vm.prank(makeAddr("attacker"));
+        _createManagerPosition(MIN_TICK, MAX_TICK);
+    }
+
+    function testPausedManagerCannotCreatePosition() public {
+        _prepareManagerTokens();
+
+        manager.setPaused(true);
+
+        vm.expectRevert(MandateManager.ContractPaused.selector);
+        vm.prank(curator);
+        _createManagerPosition(MIN_TICK, MAX_TICK);
+    }
+
+    function testManagerRejectsOutOfBoundsPosition() public {
+        _prepareManagerTokens();
+
+        vm.expectRevert(abi.encodeWithSelector(MandateManager.InvalidTickRange.selector, int24(-660), int24(300)));
+
+        vm.prank(curator);
+        _createManagerPosition(-660, 300);
+    }
+
+    function testCuratorCanDecreaseMandatePositionLiquidity() public {
+        _prepareManagerTokens();
+
+        vm.prank(curator);
+        uint256 tokenId = _createManagerPosition(MIN_TICK, MAX_TICK);
+
+        uint128 initialLiquidity = positionManager.getPositionLiquidity(tokenId);
+        uint128 liquidityToRemove = initialLiquidity / 2;
+
+        address token0 = Currency.unwrap(currency0);
+        address token1 = Currency.unwrap(currency1);
+
+        uint256 balance0Before = MockERC20(token0).balanceOf(address(manager));
+        uint256 balance1Before = MockERC20(token1).balanceOf(address(manager));
+
+        vm.prank(curator);
+        manager.decreasePosition(tokenId, liquidityToRemove, 0, 0);
+
+        uint128 remainingLiquidity = positionManager.getPositionLiquidity(tokenId);
+
+        assertEq(uint256(remainingLiquidity), uint256(initialLiquidity - liquidityToRemove));
+
+        assertGt(MockERC20(token0).balanceOf(address(manager)), balance0Before);
+        assertGt(MockERC20(token1).balanceOf(address(manager)), balance1Before);
+
+        assertEq(IERC721Owner(address(positionManager)).ownerOf(tokenId), address(manager));
+    }
+
+    function testUnauthorizedUserCannotDecreasePositionLiquidity() public {
+        _prepareManagerTokens();
+
+        vm.prank(curator);
+        uint256 tokenId = _createManagerPosition(MIN_TICK, MAX_TICK);
+
+        vm.expectRevert(MandateManager.NotCurator.selector);
+        vm.prank(makeAddr("attacker"));
+
+        manager.decreasePosition(tokenId, 50e18, 0, 0);
+    }
+
+    function testCannotDecreaseUnknownPosition() public {
+        vm.expectRevert(abi.encodeWithSelector(MandateManager.InvalidPosition.selector, uint256(999999)));
+
+        vm.prank(curator);
+        manager.decreasePosition(999999, 1, 0, 0);
+    }
+
+    function testCuratorCanDecreaseLiquidityWhenPaused() public {
+        _prepareManagerTokens();
+
+        vm.prank(curator);
+        uint256 tokenId = _createManagerPosition(MIN_TICK, MAX_TICK);
+
+        uint128 initialLiquidity = positionManager.getPositionLiquidity(tokenId);
+
+        manager.setPaused(true);
+
+        vm.prank(curator);
+        manager.decreasePosition(tokenId, initialLiquidity / 2, 0, 0);
+
+        assertEq(uint256(positionManager.getPositionLiquidity(tokenId)), uint256(initialLiquidity / 2));
+    }
+
+    function _prepareManagerTokens() internal {
+        address token0 = Currency.unwrap(currency0);
+        address token1 = Currency.unwrap(currency1);
+
+        MockERC20(token0).transfer(address(manager), 1_000_000 ether);
+        MockERC20(token1).transfer(address(manager), 1_000_000 ether);
+
+        manager.approveToken(token0);
+        manager.approveToken(token1);
+    }
+
+    function _createManagerPosition(int24 tickLower, int24 tickUpper) internal returns (uint256 tokenId) {
+        uint128 liquidityAmount = 100e18;
+
+        (uint256 amount0Expected, uint256 amount1Expected) = LiquidityAmounts.getAmountsForLiquidity(
+            Constants.SQRT_PRICE_1_1,
+            TickMath.getSqrtPriceAtTick(tickLower),
+            TickMath.getSqrtPriceAtTick(tickUpper),
+            liquidityAmount
+        );
+
+        tokenId = manager.createPosition(
+            poolKey, tickLower, tickUpper, liquidityAmount, amount0Expected + 1, amount1Expected + 1
+        );
     }
 
     // Helper for minting a valid position.
