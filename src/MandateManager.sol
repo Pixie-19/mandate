@@ -47,6 +47,7 @@ contract MandateManager {
         uint256 indexed tokenId, address indexed curator, int24 tickLower, int24 tickUpper, uint256 liquidity
     );
     event PositionLiquidityDecreased(uint256 indexed tokenId, address indexed curator, uint128 liquidityRemoved);
+    event PositionFeesCollected(uint256 indexed tokenId, address indexed curator);
 
     error NotOwner();
     error NotCurator();
@@ -262,6 +263,59 @@ contract MandateManager {
         positionManager.modifyLiquidities(abi.encode(actions, params), block.timestamp + 5 minutes);
 
         emit PositionLiquidityDecreased(tokenId, msg.sender, liquidityToRemove);
+    }
+
+    function collectPositionFees(
+        uint256 tokenId,
+        uint256 amount0Min,
+        uint256 amount1Min
+    ) external {
+        if (msg.sender != curator) revert NotCurator();
+
+        if (!positionInfrastructureConfigured) {
+            revert InfrastructureNotConfigured();
+        }
+
+        if (!isMandatePosition[tokenId]) {
+            revert InvalidPosition(tokenId);
+        }
+
+        if (IMandateERC721(address(positionManager)).ownerOf(tokenId) != address(this)) {
+            revert InvalidPosition(tokenId);
+        }
+
+        // Retrieve the pool currencies associated with this position.
+        (PoolKey memory key,) = positionManager.getPoolAndPositionInfo(tokenId);
+
+        // Zero-liquidity decrease collects accrued fees without
+        // intentionally removing any of the position's liquidity.
+        bytes memory actions = abi.encodePacked(
+            uint8(Actions.DECREASE_LIQUIDITY),
+            uint8(Actions.TAKE_PAIR)
+        );
+
+        bytes[] memory params = new bytes[](2);
+
+        params[0] = abi.encode(
+            tokenId,
+            uint128(0),
+            amount0Min,
+            amount1Min,
+            bytes("")
+        );
+
+        params[1] = abi.encode(
+            key.currency0,
+            key.currency1,
+            address(this)
+        );
+
+        positionManager.modifyLiquidities(
+            abi.encode(actions, params),
+            block.timestamp + 5 minutes
+        );
+
+        emit PositionFeesCollected(tokenId, msg.sender);
     }
 
     function isTickRangeAllowed(int24 tickLower, int24 tickUpper) external view returns (bool) {

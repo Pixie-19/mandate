@@ -26,7 +26,7 @@ Mandate introduces two main components:
 1. **MandateHook:** Enforces configured tick boundaries when liquidity is added to the hooked pool.
 2. **MandateManager:** Controls curator permissions and manages Uniswap v4 liquidity positions through the PositionManager.
 
-The owner configures the curator and permitted tick range. The curator can create positions within those boundaries and reduce liquidity when necessary.
+The owner configures the curator, permitted tick range, and position-management infrastructure. The curator can create positions within those boundaries, reduce liquidity, and collect position fees.
 
 Position NFTs are held by MandateManager rather than being transferred to the curator.
 
@@ -42,7 +42,7 @@ Position NFTs are held by MandateManager rather than being transferred to the cu
 - Curator authorization for position operations.
 - Owner-controlled curator and tick-bound updates.
 - Emergency pause mechanism.
-- Liquidity removal remains possible while paused.
+- Liquidity reduction and fee collection remain possible while paused.
 - Validation for invalid tick ranges, unsupported native currency, and invalid positions.
 
 ## Architecture
@@ -56,6 +56,8 @@ The hook uses Uniswap v4 liquidity callbacks:
 
 The hook delegates tick-range validation to MandateManager.
 
+**Important scope:** Tick-range enforcement applies to liquidity additions in the hooked pool. It is not restricted exclusively to positions created through MandateManager.
+
 ### MandateManager
 
 The manager handles:
@@ -67,6 +69,7 @@ The manager handles:
 - ERC-20 approvals.
 - Position creation and NFT custody.
 - Liquidity reduction.
+- Position fee collection.
 
 ### Position Lifecycle
 
@@ -74,7 +77,8 @@ The manager handles:
 2. The curator creates a position within the configured tick boundaries.
 3. MandateManager receives and holds the position NFT.
 4. The curator can reduce the position's liquidity.
-5. The manager retains custody of the position and receives the resulting tokens.
+5. The curator can collect accrued position fees.
+6. The manager retains custody of the position and receives the resulting tokens.
 
 ## Technology Stack
 
@@ -132,6 +136,26 @@ forge test -vv
 forge coverage --report summary
 ```
 
+## Testing
+
+The current Foundry test suite contains **47 passing tests** across four test suites.
+
+Coverage includes:
+
+- Hook tick-range enforcement.
+- Curator and owner authorization.
+- Position creation and NFT custody.
+- Liquidity reduction and fee collection.
+- Pause behavior.
+- Token approvals and infrastructure configuration.
+- Invalid tick ranges and unsupported position configurations.
+
+Run the complete suite with:
+
+```bash
+forge test
+```
+
 ## Current Limitations
 
 The current implementation is an early protocol prototype.
@@ -140,7 +164,6 @@ The current implementation is an early protocol prototype.
 - The current implementation supports ERC-20 pairs, not native ETH positions.
 - Tick-range enforcement applies to liquidity additions in the hooked pool, not exclusively to Mandate-owned positions.
 - Automated rebalancing is not implemented yet.
-- Fee collection is not yet confirmed as implemented.
 - Curator performance tracking and benchmark evaluation are planned.
 - Challenger bonds, shadow evaluation, and curator replacement are planned.
 - A frontend and testnet deployment have not yet been verified.
@@ -148,17 +171,19 @@ The current implementation is an early protocol prototype.
 ## Roadmap
 
 ### Phase 1 — Core Protocol
+
 - [x] Implement MandateHook.
 - [x] Implement tick-range enforcement.
 - [x] Implement owner and curator permissions.
 - [x] Integrate PositionManager and Permit2.
 - [x] Implement position creation and NFT custody.
 - [x] Implement liquidity reduction.
-- [ ] Complete fee collection.
+- [x] Implement position fee collection.
 - [ ] Implement position rebalancing.
 - [ ] Expand security and edge-case testing.
 
 ### Phase 2 — Performance Accountability
+
 - [ ] Track curator position performance.
 - [ ] Establish a benchmark liquidity strategy.
 - [ ] Evaluate challenger strategies in shadow mode.
@@ -166,6 +191,7 @@ The current implementation is an early protocol prototype.
 - [ ] Implement curator replacement based on sustained performance.
 
 ### Phase 3 — Demonstration
+
 - [ ] Build a frontend.
 - [ ] Integrate and demonstrate curator operations.
 - [ ] Prepare deployment and demonstration documentation.
@@ -180,4 +206,4 @@ Instead of trusting a curator solely on reputation, the long-term vision is to m
 ---
 
 **Repository:** https://github.com/Pixie-19/mandate  
-**Project:** Mandate — Uniswap v4 Hookathon
+**Project:** Mandate 

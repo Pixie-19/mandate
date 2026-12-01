@@ -193,6 +193,171 @@ contract MandateHookTest is BaseTest {
         assertEq(uint256(positionManager.getPositionLiquidity(tokenId)), uint256(initialLiquidity / 2));
     }
 
+    function testCuratorCanCollectPositionFees() public {
+        // 1. Fund Mandate and approve the position infrastructure.
+        _prepareManagerTokens();
+
+        // 2. Create a position owned by MandateManager.
+        vm.prank(curator);
+        uint256 tokenId = _createManagerPosition(MIN_TICK, MAX_TICK);
+
+        uint128 liquidityBefore = positionManager.getPositionLiquidity(tokenId);
+
+        // 3. Record Mandate's token0 balance before the swap.
+        address token0 = Currency.unwrap(currency0);
+
+        uint256 balanceBefore = MockERC20(token0).balanceOf(address(manager));
+
+        // 4. Execute a swap through the pool to generate LP fees.
+        swapRouter.swapExactTokensForTokens({
+            amountIn: 1e18,
+            amountOutMin: 0,
+            zeroForOne: true,
+            poolKey: poolKey,
+            hookData: Constants.ZERO_BYTES,
+            receiver: address(this),
+            deadline: block.timestamp + 1
+        });
+
+        // 5. Let the curator collect the accrued fees.
+        vm.prank(curator);
+        manager.collectPositionFees(tokenId, 0, 0);
+
+        // 6. Verify that Mandate received token0.
+        uint256 balanceAfter = MockERC20(token0).balanceOf(address(manager));
+
+        assertGt(balanceAfter, balanceBefore, "Mandate should receive fees");
+
+        // 7. Verify that the position's liquidity did not change.
+        assertEq(
+            uint256(positionManager.getPositionLiquidity(tokenId)),
+            uint256(liquidityBefore),
+            "Position liquidity should remain unchanged"
+        );
+
+        // 8. Verify that Mandate still owns the NFT.
+        assertEq(
+            IERC721Owner(address(positionManager)).ownerOf(tokenId),
+            address(manager),
+            "Mandate should retain NFT ownership"
+        );
+    }
+
+    function testCreatePositionRequiresInfrastructure() public {
+        MandateManager unconfiguredManager =
+            new MandateManager(curator, MIN_TICK, MAX_TICK);
+
+        vm.expectRevert(MandateManager.InfrastructureNotConfigured.selector);
+        vm.prank(curator);
+
+        unconfiguredManager.createPosition(
+            poolKey,
+            MIN_TICK,
+            MAX_TICK,
+            100e18,
+            1e18,
+            1e18
+        );
+    }
+
+    function testCreatePositionRejectsNativeCurrency() public {
+        PoolKey memory nativePoolKey = PoolKey(
+            Currency.wrap(address(0)),
+            currency1,
+            3000,
+            60,
+            IHooks(address(hook))
+        );
+
+        vm.expectRevert(MandateManager.NativeCurrencyNotSupported.selector);
+        vm.prank(curator);
+
+        manager.createPosition(
+            nativePoolKey,
+            MIN_TICK,
+            MAX_TICK,
+            100e18,
+            1e18,
+            1e18
+        );
+    }
+
+    function testCreatePositionRejectsUnapprovedToken() public {
+        address token0 = Currency.unwrap(currency0);
+        address token1 = Currency.unwrap(currency1);
+
+        MockERC20(token0).transfer(address(manager), 1_000_000 ether);
+        MockERC20(token1).transfer(address(manager), 1_000_000 ether);
+
+        manager.approveToken(token0);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                MandateManager.TokenNotApproved.selector,
+                token1
+            )
+        );
+        vm.prank(curator);
+
+        _createManagerPosition(MIN_TICK, MAX_TICK);
+    }
+
+    function testCreatePositionRejectsInvalidTickSpacing() public {
+        PoolKey memory invalidSpacingKey = PoolKey(
+            currency0,
+            currency1,
+            3000,
+            0,
+            IHooks(address(hook))
+        );
+
+        _prepareManagerTokens();
+
+        vm.expectRevert(MandateManager.InvalidTickSpacing.selector);
+        vm.prank(curator);
+
+        manager.createPosition(
+            invalidSpacingKey,
+            MIN_TICK,
+            MAX_TICK,
+            100e18,
+            1e18,
+            1e18
+        );
+    }
+
+    function testCreatePositionRejectsMisalignedTicks() public {
+        _prepareManagerTokens();
+
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                MandateManager.InvalidTickRange.selector,
+                int24(-599),
+                int24(300)
+            )
+        );
+        vm.prank(curator);
+
+        _createManagerPosition(-599, 300);
+    }
+
+    function testCreatePositionRejectsZeroLiquidity() public {
+        _prepareManagerTokens();
+
+        vm.expectRevert(MandateManager.InvalidLiquidity.selector);
+        vm.prank(curator);
+
+        manager.createPosition(
+            poolKey,
+            MIN_TICK,
+            MAX_TICK,
+            0,
+            1e18,
+            1e18
+        );
+    }
+
+
     function _prepareManagerTokens() internal {
         address token0 = Currency.unwrap(currency0);
         address token1 = Currency.unwrap(currency1);
