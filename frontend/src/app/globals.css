@@ -1,0 +1,58 @@
+@import "tailwindcss";
+
+/*
+  Change type here. Components read these variables rather than naming fonts themselves.
+  Instrument Sans is the interface font. Instrument Serif is for large headings.
+  Special Gothic Condensed One is only for small kickers.
+*/
+:root {
+  --font-sans: var(--font-instrument-sans), "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-instrument-serif), "Instrument Serif", ui-serif, Georgia, serif;
+  --font-label: var(--font-special-gothic), "Special Gothic Condensed One", ui-sans-serif, sans-serif;
+
+  --background: #10141b;
+  --foreground: #f3f0e8;
+  --muted: #9aa1ad;
+  --surface: #171c25;
+  --surface-raised: #1e2430;
+  --line: #2c3342;
+  --accent: #3d8b74;
+  --accent-strong: #2f6f5c;
+  --accent-foreground: #f4fbf8;
+  --warning: #b08948;
+  --radius: 0.75rem;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-surface: var(--surface);
+  --color-surface-raised: var(--surface-raised);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-accent-strong: var(--accent-strong);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-warning: var(--warning);
+  --radius-card: var(--radius);
+}
+
+@utility font-display {
+  font-family: var(--font-serif);
+}
+
+@utility font-kicker {
+  font-family: var(--font-label);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+}
+
+::selection {
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
+}

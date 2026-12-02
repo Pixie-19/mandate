@@ -7,6 +7,10 @@ import {HookMiner} from "@uniswap/v4-periphery/src/utils/HookMiner.sol";
 import {console2} from "forge-std/Script.sol";
 import {BaseScript} from "../base/BaseScript.sol";
 
+/// @notice LEGACY COUNTER TEMPLATE. This is not Mandate stage 1.
+///         It deploys v4 artifacts through the template Deployers helper.
+///         Those addresses are not used by script/01_DeployMandate.s.sol.
+///         Mandate stage 1 is script/00_DeployV4.s.sol:DeployV4Script.
 contract DeployLocalV4 is BaseScript {
     function run() public {
         require(block.chainid == 31337, "Local deployment only");
@@ -22,7 +26,9 @@ contract DeployLocalV4 is BaseScript {
          * - deployPositionManager()
          * - deployRouter()
          *
-         * Permit2 is always on the same address.
+         * The template assumes one fixed Permit2 address.
+         * Mandate does not. script/00_DeployV4.s.sol deploys Permit2
+         * and logs that address for stage 2.
          */
 
         vm.startBroadcast();

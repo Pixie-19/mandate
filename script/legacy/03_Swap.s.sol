@@ -3,8 +3,11 @@ pragma solidity ^0.8.26;
 
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 
-import {BaseScript} from "./base/BaseScript.sol";
+import {BaseScript} from "../base/BaseScript.sol";
 
+/// @notice LEGACY COUNTER TEMPLATE. This is not a Mandate script.
+///         It swaps against the Counter-era hook address, which is unset.
+///         Mandate has no swap script.
 contract SwapScript is BaseScript {
     function run() external {
         PoolKey memory poolKey = PoolKey({

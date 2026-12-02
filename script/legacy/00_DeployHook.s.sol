@@ -4,11 +4,15 @@ pragma solidity ^0.8.26;
 import {Hooks} from "@uniswap/v4-core/src/libraries/Hooks.sol";
 import {HookMiner} from "@uniswap/v4-periphery/src/utils/HookMiner.sol";
 
-import {BaseScript} from "./base/BaseScript.sol";
+import {BaseScript} from "../base/BaseScript.sol";
 
-import {Counter} from "../src/Counter.sol";
+import {Counter} from "../../src/Counter.sol";
 
-/// @notice Mines the address and deploys the Counter.sol Hook contract
+/// @notice LEGACY COUNTER TEMPLATE. This is not a Mandate script.
+///         It deploys src/Counter.sol. Do not use it to deploy Mandate.
+///         Mandate stage 1 is script/00_DeployV4.s.sol.
+///         Mandate stage 2 is script/01_DeployMandate.s.sol.
+/// @dev Mines the address and deploys the Counter.sol Hook contract.
 contract DeployHookScript is BaseScript {
     function run() public {
         // hook contracts must have specific flags encoded in the address
