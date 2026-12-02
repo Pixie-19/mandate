@@ -104,6 +104,9 @@ contract MockRescueToken {
 }
 
 contract MockPermit2ForManagerTest {
+    error Permit2ApproveFailed();
+
+    bool public revertOnApprove;
     address public lastToken;
     address public lastSpender;
     uint160 public lastAmount;
@@ -113,7 +116,13 @@ contract MockPermit2ForManagerTest {
     mapping(address token => mapping(address spender => uint160 amount)) public allowedAmount;
     mapping(address token => mapping(address spender => uint48 expiration)) public allowedExpiration;
 
+    function setRevertOnApprove(bool shouldRevert) external {
+        revertOnApprove = shouldRevert;
+    }
+
     function approve(address token, address spender, uint160 amount, uint48 expiration) external {
+        if (revertOnApprove) revert Permit2ApproveFailed();
+
         lastToken = token;
         lastSpender = spender;
         lastAmount = amount;
@@ -486,6 +495,20 @@ contract MandateManagerTest is Test {
         assertEq(uint256(mockPermit2.lastAmount()), type(uint160).max);
         assertEq(uint256(mockPermit2.lastExpiration()), uint256(expiration));
         assertEq(mockPermit2.approveCalls(), 1);
+    }
+
+    function testPermit2ApprovalFailureRollsBackERC20Approval() public {
+        MockPermit2ForManagerTest mockPermit2 = _configureMockInfrastructure();
+        MockApprovalToken token = new MockApprovalToken();
+        mockPermit2.setRevertOnApprove(true);
+
+        // The ERC-20 approval to Permit2 happens first. When Permit2 then reverts, the whole call is undone.
+        vm.expectRevert(MockPermit2ForManagerTest.Permit2ApproveFailed.selector);
+
+        manager.approveToken(address(token), _validExpiration());
+
+        assertEq(token.allowance(address(mockPermit2)), 0);
+        assertFalse(manager.tokenApproved(address(token)));
     }
 
     function testCannotApproveSameTokenTwice() public {
